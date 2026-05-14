@@ -125,7 +125,32 @@ RSProx will:
 3. Rewrite world 255's host to `127.0.255.3` (world 255, group 3 = first custom target)
 4. Client connects to `127.0.255.3:43594` → RSProx forwards to `127.0.0.1:43594`
 
-On macOS, alias only that one IP: `MIN_WORLD_ID=255 MAX_WORLD_ID=255 GROUP_ID=3`.
+On macOS, alias only that one IP:
+```bash
+sudo ifconfig lo0 alias 127.0.255.3
+```
+
+### Why world 255 and why `127.0.255.3`
+
+World 255 is **baked into Blurite's `world_list.ws`** — it is the only world in that
+file. You don't choose it; RSProx reads it from the world list.
+
+The loopback IP `127.0.255.3` is computed mechanically by RSProx for every world it
+finds in the world list, using the formula:
+
+```
+127.(worldId >> 8).(worldId & 0xFF).(2 + configId)
+  = 127.(255 >> 8).(255 & 0xFF).(2 + 1)
+  = 127.0.255.3
+```
+
+The "boot world" (world 255) is selected by `findCodebaseReplacementWorld()` in
+`ProxyTarget.kt`: it strips the `codebase=http://127.0.0.1/` URL down to `127.0.0.1`
+and searches the world list for a world whose `host` matches. World 255 has
+`host=127.0.0.1`, so it matches and becomes the default world.
+
+If you hosted your own world list with world ID 1, the loopback would be `127.0.1.3`
+and you'd alias that instead. The world ID is entirely determined by the world list.
 
 ### World list binary format
 
@@ -263,3 +288,5 @@ GROUP_ID=4   # second custom target
 - [ ] Set `modulus` to the hex modulus your private server generated
 - [ ] Set `revision` to match (e.g. `233.1`)
 - [ ] Set `game_server_port` if your server doesn't use the default `43594`
+
+
