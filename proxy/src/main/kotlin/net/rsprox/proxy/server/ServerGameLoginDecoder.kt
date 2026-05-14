@@ -78,10 +78,14 @@ public class ServerGameLoginDecoder(
                     p1(response)
                 }
             if (response != 0) {
+                connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 Game connection reply: $response (rejected)")
                 future.addListener(ChannelFutureListener.CLOSE)
                 ctx.close()
                 return
             }
+            connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 Game connection reply: 0 (accepted) \u2014 awaiting 8-byte session seed")
             state = State.AWAITING_SESSION_ID
         }
         if (state == State.AWAITING_SESSION_ID) {
@@ -93,6 +97,8 @@ public class ServerGameLoginDecoder(
                 p8(sessionId)
             }
             this.stateValue = -1
+            connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 Session seed received (8 bytes, seed=$sessionId) \u2014 ISAAC cipher seeded")
             state = State.AWAITING_LOGIN_RESPONSE
         }
         if (state == State.AWAITING_LOGIN_RESPONSE) {
@@ -115,36 +121,54 @@ public class ServerGameLoginDecoder(
                     writeToClient {
                         p1(value)
                     }
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Re-prompt (code 61, value=$value) \u2014 client will send another login attempt")
                     this.stateValue = -1
                     return
                 }
                 2 -> {
                     // Beta does have different handling in the client, but it doesn't impact this section
                     // That entire procedure just flows through the JS5 channel, eventually jumps back to login
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 LOGIN_OK (code 2) \u2014 awaiting 37 bytes of account data")
                     state = State.LOGIN_OK_READ_DATA_LENGTH
                 }
                 15 -> {
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 RECONNECT_OK (code 15) \u2014 reading reconnect data")
                     state = State.RECONNECT_OK_READ_DATA_LENGTH
                 }
                 64 -> {
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Token auth required (code 64) \u2014 awaiting token data")
                     state = State.TOKENS_READ_LENGTH
                 }
                 23 -> {
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Disconnect (code 23) \u2014 session terminated by server")
                     throw IllegalStateException("Client disconnected (23)")
                 }
                 29 -> {
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Account disabled (code 29) \u2014 awaiting ban message")
                     state = State.DISALLOWED_READ_LENGTH
                 }
                 69 -> {
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Proof of Work required (code 69) \u2014 awaiting PoW challenge bytes")
                     state = State.POW_READ_LENGTH
                 }
                 56, 57 -> {
                     // 2FA stuff, a new connection is made once it is entered anyway
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Two-factor auth required (code $stateValue) \u2014 closing channel")
                     ctx.close()
                     return
                 }
                 3 -> {
                     // Invalid username or password
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Invalid credentials (code 3) \u2014 wrong username or password")
                     ctx.close()
                     return
                 }
@@ -152,6 +176,8 @@ public class ServerGameLoginDecoder(
                     val prot =
                         LoginServerProt.entries.firstOrNull { it.opcode == this.stateValue }
                             ?: throw IllegalStateException("Client disconnected (opcode: ${this.stateValue})")
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[SERVER] \u2190 Login rejected: ${prot.name} (code ${this.stateValue})")
                     logger.warn {
                         "Login failed with response code: $prot (opcode ${this.stateValue})"
                     }
@@ -181,6 +207,8 @@ public class ServerGameLoginDecoder(
             writeToClient {
                 pdata(data)
             }
+            connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 Token data ($stateValue bytes) forwarded \u2014 re-prompting login")
             state = State.AWAITING_LOGIN_RESPONSE
             stateValue = -1
         }
@@ -197,6 +225,8 @@ public class ServerGameLoginDecoder(
             val mes1 = input.gjstr()
             val mes2 = input.gjstr()
             val mes3 = input.gjstr()
+            connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 Account suspended: \"$mes1\" / \"$mes2\" / \"$mes3\"")
             writeToClient {
                 pjstr(mes1)
                 pjstr(mes2)
@@ -211,6 +241,8 @@ public class ServerGameLoginDecoder(
             writeToClient {
                 p2(stateValue)
             }
+            connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 PoW challenge length: $stateValue bytes \u2014 awaiting challenge data")
             state = State.POW_READ
         }
         if (state == State.POW_READ) {
@@ -288,6 +320,8 @@ public class ServerGameLoginDecoder(
                 packet.encode(ctx.alloc(), mod = false),
                 serverChannel,
             )
+            connections.getSessionMonitorOrNull(clientChannel.getPort())
+                ?.onConnectionEvent("[SERVER] \u2190 Reconnect complete \u2014 session restored")
             val pipeline = ctx.pipeline()
             pipeline.replace<ServerGameLoginDecoder>(
                 ServerGenericDecoder(
@@ -331,6 +365,11 @@ public class ServerGameLoginDecoder(
             val key = XteaKey(encodeSeed)
             val port = clientChannel.getPort()
             val sessionMonitor = connections.getSessionMonitor(port)
+            sessionMonitor.onConnectionEvent(
+                "[SERVER] \u2190 Login accepted \u2014 world ${header.worldId} (${header.worldActivity}), " +
+                    "player index $localPlayerIndex, members=$members, " +
+                    "staff mod level=$staffModLevel, mod=$playerMod",
+            )
             sessionMonitor.onLogin(header)
             sessionMonitor.onUserInformationUpdate(userId, userHash)
             val blob =

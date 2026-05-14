@@ -662,6 +662,7 @@ public class ProxyService(
             return
         }
         this.connections.addSessionMonitor(port, sessionMonitor)
+        this.connections.addSessionMonitorByHttpPort(target.httpPort, sessionMonitor)
         ClientTypeDictionary[port] = "RuneLite (${operatingSystem.shortName})"
         launchJavaProcess(
             port,
@@ -688,7 +689,7 @@ public class ProxyService(
                 GamePackProvider(currentProxyTarget.runeliteGamepackUrl),
                 sessionId,
             )
-        target.load(properties, bootstrapFactory)
+        target.load(properties, bootstrapFactory, this.connections)
         val establishConnection = properties.getPropertyOrNull(RUNELITE_RSPROX_CONNECTION) == true
         if (establishConnection) {
             val connection = initializeUnixSocketListener(target.httpPort)
@@ -798,6 +799,7 @@ public class ProxyService(
         )
         ClientTypeDictionary[port] = "Native (${os.shortName})"
         this.connections.addSessionMonitor(port, sessionMonitor)
+        this.connections.addSessionMonitorByHttpPort(target.httpPort, sessionMonitor)
         launchExecutable(port, result.outputPath, os, character)
     }
 

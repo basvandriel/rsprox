@@ -11,6 +11,7 @@ import net.rsprox.proxy.config.JavConfig
 import net.rsprox.proxy.config.ProxyProperties
 import net.rsprox.proxy.config.ProxyProperty
 import net.rsprox.proxy.connection.ClientTypeDictionary
+import net.rsprox.proxy.connection.ProxyConnectionContainer
 import net.rsprox.proxy.futures.asCompletableFuture
 import net.rsprox.proxy.http.GamePackProvider
 import net.rsprox.proxy.worlds.DynamicWorldListProvider
@@ -59,6 +60,7 @@ public class ProxyTarget(
     public fun load(
         properties: ProxyProperties,
         bootstrapFactory: BootstrapFactory,
+        connections: ProxyConnectionContainer,
     ) {
         val javConfig = loadJavConfig(config.javConfigUrl)
         this.worldListProvider = loadWorldListProvider(properties, javConfig.getWorldListUrl())
@@ -70,6 +72,7 @@ public class ProxyTarget(
             worldListProvider,
             updatedJavConfig,
             gamePackProvider,
+            connections,
         )
     }
 
@@ -132,12 +135,15 @@ public class ProxyTarget(
         worldListProvider: WorldListProvider,
         javConfig: JavConfig,
         gamePackProvider: GamePackProvider,
+        connections: ProxyConnectionContainer,
     ) {
         val httpServerBootstrap =
             factory.createWorldListHttpServer(
                 worldListProvider,
                 javConfig,
                 gamePackProvider,
+                connections,
+                httpPort,
             )
         val timeoutSeconds = properties.getProperty(ProxyProperty.BIND_TIMEOUT_SECONDS).toLong()
         httpServerBootstrap

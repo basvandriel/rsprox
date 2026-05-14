@@ -81,6 +81,8 @@ public class BootstrapFactory(
         worldListProvider: WorldListProvider,
         javConfig: JavConfig,
         gamePackProvider: GamePackProvider,
+        connections: ProxyConnectionContainer,
+        httpPort: Int,
     ): ServerBootstrap {
         return ServerBootstrap()
             .group(group(PARENT_GROUP_THREADS), group(CHILD_GROUP_THREADS))
@@ -93,7 +95,7 @@ public class BootstrapFactory(
                         val pipeline = ch.pipeline()
                         pipeline.addLast(HttpRequestDecoder())
                         pipeline.addLast(HttpResponseEncoder())
-                        pipeline.addLast(HttpServerHandler(worldListProvider, javConfig, properties, gamePackProvider))
+                        pipeline.addLast(HttpServerHandler(worldListProvider, javConfig, properties, gamePackProvider, connections, httpPort))
                     }
                 },
             )

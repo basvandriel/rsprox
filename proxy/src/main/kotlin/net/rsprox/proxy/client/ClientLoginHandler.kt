@@ -65,12 +65,22 @@ public class ClientLoginHandler(
                 logger.debug {
                     "Init game connection"
                 }
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 INIT_GAME_CONNECTION (opcode ${msg.prot.opcode}) " +
+                            "\u2014 requesting game channel, awaiting 1-byte server reply",
+                    )
                 switchServerToGameLoginDecoding(ctx)
             }
             LoginClientProt.INIT_JS5REMOTE_CONNECTION -> {
                 logger.debug {
                     "Init JS5 remote connection"
                 }
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 INIT_JS5REMOTE_CONNECTION (opcode ${msg.prot.opcode}, " +
+                            "${msg.prot.size} bytes) \u2014 requesting JS5 cache sync, awaiting 1-byte reply",
+                    )
                 switchClientToRelay(ctx)
                 switchServerToJs5LoginDecoding(ctx)
             }
@@ -78,32 +88,65 @@ public class ClientLoginHandler(
                 logger.debug {
                     "Game login received, re-encrypting RSA"
                 }
+                val payloadSize = msg.payload.readableBytes()
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 GAMELOGIN (opcode ${msg.prot.opcode}, $payloadSize bytes) " +
+                            "\u2014 login packet received, re-encrypting RSA block",
+                    )
                 handleLogin(ctx, msg)
             }
             LoginClientProt.GAMERECONNECT -> {
                 logger.debug {
                     "Game reconnect received, re-encrypting RSA"
                 }
+                val payloadSize = msg.payload.readableBytes()
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 GAMERECONNECT (opcode ${msg.prot.opcode}, $payloadSize bytes) " +
+                            "\u2014 reconnect packet received, re-encrypting RSA block",
+                    )
                 handleLogin(ctx, msg)
             }
             LoginClientProt.POW_REPLY -> {
                 logger.debug {
                     "Proof of Work reply received"
                 }
+                val powSize = msg.payload.readableBytes()
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 POW_REPLY (opcode ${msg.prot.opcode}, $powSize bytes) " +
+                            "\u2014 answering Proof of Work challenge",
+                    )
             }
             LoginClientProt.UNKNOWN -> {
                 logger.debug {
                     "Unknown login prot received"
                 }
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 UNKNOWN prot (opcode ${msg.prot.opcode}, ${msg.prot.size} bytes) " +
+                            "\u2014 forwarded to server",
+                    )
             }
             LoginClientProt.REMAINING_BETA_ARCHIVE_CRCS_V1, LoginClientProt.REMAINING_BETA_ARCHIVE_CRCS_V2 -> {
                 logger.debug {
                     "Remaining beta archive CRCs received"
                 }
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 ${msg.prot.name} (opcode ${msg.prot.opcode}, ${msg.prot.size} bytes) " +
+                            "\u2014 forwarding beta archive CRC hashes",
+                    )
                 switchClientToRelay(ctx)
             }
             LoginClientProt.SSL_WEB_CONNECTION -> {
                 logger.debug { "SSL Web connection received, switching to relay" }
+                connections.getSessionMonitorOrNull(ctx.channel().getPort())
+                    ?.onConnectionEvent(
+                        "[CLIENT] \u2192 SSL_WEB_CONNECTION (opcode ${msg.prot.opcode}) " +
+                            "\u2014 switching client to SSL relay",
+                    )
                 switchClientToRelay(ctx)
             }
         }
@@ -125,6 +168,8 @@ public class ClientLoginHandler(
             throw IllegalStateException("Invalid revision for target ${target.config.name}: $version")
         }
         val subVersion = buffer.g4()
+        connections.getSessionMonitorOrNull(ctx.channel().getPort())
+            ?.onConnectionEvent("[CLIENT] Revision $version.$subVersion verified \u2014 re-encrypting RSA block")
         val javConfigVersion = target.javConfigVersion()
         // Client's loaded version via jav config
         if (javConfigVersion >= 232) {
@@ -201,6 +246,12 @@ public class ClientLoginHandler(
         logger.debug {
             "Original login xtea block: $loginXteaBlock"
         }
+        connections.getSessionMonitorOrNull(ctx.channel().getPort())
+            ?.onConnectionEvent(
+                "[CLIENT] Credentials: user=\"${loginXteaBlock.username}\", " +
+                    "client=$clientType, platform=$platformType, " +
+                    "resolution ${loginXteaBlock.width}\u00d7${loginXteaBlock.height}",
+            )
         val loginXteaBlockBuf = Unpooled.buffer()
         encodeLoginXteaBlock(loginXteaBlock, loginXteaBlockBuf.toJagByteBuf())
         val encryptedXteaBuf = loginXteaBlockBuf.xteaEncrypt(encodeSeed)
@@ -449,7 +500,7 @@ public class ClientLoginHandler(
     private fun switchServerToJs5LoginDecoding(ctx: ChannelHandlerContext) {
         val pipeline = serverChannel.pipeline()
         pipeline.addLastWithName(ServerGenericDecoder(NopStreamCipher, LoginServerProtProvider))
-        pipeline.addLastWithName(ServerJs5LoginHandler(ctx.channel()))
+        pipeline.addLastWithName(ServerJs5LoginHandler(ctx.channel(), connections))
         pipeline.addLastWithName(ChannelConnectionHandler(serverChannel, connections))
     }
 

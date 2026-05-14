@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 public class ProxyConnectionContainer {
     private val connections: MutableList<ProxyConnection> = mutableListOf()
     private val sessionMonitors: MutableMap<Int, SessionMonitor<BinaryHeader>> = mutableMapOf()
+    private val sessionMonitorsByHttpPort: MutableMap<Int, SessionMonitor<BinaryHeader>> = ConcurrentHashMap()
     private val cleanupExecutor = Executors.newSingleThreadScheduledExecutor()
     private val unixConnections: MutableMap<Int, UnixSocketConnection> = ConcurrentHashMap()
 
@@ -77,6 +78,13 @@ public class ProxyConnectionContainer {
         }
     }
 
+    internal fun addSessionMonitorByHttpPort(
+        httpPort: Int,
+        sessionMonitor: SessionMonitor<BinaryHeader>,
+    ) {
+        sessionMonitorsByHttpPort[httpPort] = sessionMonitor
+    }
+
     internal fun removeSessionMonitor(port: Int) {
         this.sessionMonitors.remove(port)
     }
@@ -84,6 +92,14 @@ public class ProxyConnectionContainer {
     public fun getSessionMonitor(port: Int): SessionMonitor<BinaryHeader> {
         return this.sessionMonitors[port]
             ?: throw IllegalArgumentException("Session monitor not set for port $port")
+    }
+
+    public fun getSessionMonitorOrNull(port: Int): SessionMonitor<BinaryHeader>? {
+        return this.sessionMonitors[port]
+    }
+
+    public fun getSessionMonitorByHttpPort(httpPort: Int): SessionMonitor<BinaryHeader>? {
+        return sessionMonitorsByHttpPort[httpPort]
     }
 
     public fun listConnections(): List<ProxyConnection> {

@@ -43,10 +43,17 @@ public class ClientLoginInitializer(
         val world =
             worldList.getWorld(localHostAddress)
                 ?: throw IllegalStateException("Connection $clientChannel is missing a linked world: $worldList")
+        connections.getSessionMonitorOrNull(clientChannel.getPort())
+            ?.onConnectionEvent(
+                "[PROXY] Client connected on port ${clientChannel.getPort()} — " +
+                    "world ${world.id} (${world.activity}) @ ${world.host}",
+            )
         logger.info { "Establishing a new connection to ${world.localHostAddress} @ ${world.activity}" }
         val clientBootstrap = bootstrapFactory.createClientBootstrap()
         val serverPort = target.config.gameServerPort
         logger.info { "Connecting to ${world.host}@$serverPort -- $localHostAddress, $world" }
+        connections.getSessionMonitorOrNull(clientChannel.getPort())
+            ?.onConnectionEvent("[TCP] Connecting to ${world.host}:$serverPort via loopback ${world.localHostAddress}")
         val future =
             try {
                 clientBootstrap.connect(world.host, serverPort).sync()
@@ -54,6 +61,8 @@ public class ClientLoginInitializer(
                 logger.error(t) {
                     "Unable to connect to /${world.host}:$serverPort"
                 }
+                connections.getSessionMonitorOrNull(clientChannel.getPort())
+                    ?.onConnectionEvent("[TCP] Connection failed to ${world.host}:$serverPort — ${t.message}")
                 clientChannel.close()
                 return
             }
@@ -63,11 +72,15 @@ public class ClientLoginInitializer(
                 if (!connectFuture.isSuccess) {
                     clientChannel.close()
                     serverChannel.close()
+                    connections.getSessionMonitorOrNull(clientChannel.getPort())
+                        ?.onConnectionEvent("[TCP] Connection to ${world.host}:$serverPort was unsuccessful")
                     logger.debug {
                         "Failure to connect to the server ${world.host}/$serverPort via $clientChannel"
                     }
                     return@ChannelFutureListener
                 }
+                connections.getSessionMonitorOrNull(clientChannel.getPort())
+                    ?.onConnectionEvent("[TCP] Connected to ${world.host}:$serverPort")
                 logger.debug {
                     "Successfully connected to server ${world.host}/$serverPort via $clientChannel"
                 }
@@ -97,6 +110,11 @@ public class ClientLoginInitializer(
                 serverChannel.attr(BINARY_HEADER_BUILDER).set(builder)
                 clientChannel.setAutoRead()
                 serverChannel.setAutoRead()
+                connections.getSessionMonitorOrNull(clientChannel.getPort())
+                    ?.onConnectionEvent(
+                        "[PROXY] Login pipeline ready \u2014 awaiting INIT_GAME_CONNECTION " +
+                            "or INIT_JS5REMOTE_CONNECTION from client",
+                    )
             },
         )
     }

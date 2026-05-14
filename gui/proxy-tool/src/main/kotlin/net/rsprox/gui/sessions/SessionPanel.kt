@@ -49,6 +49,7 @@ public class SessionPanel(
     private var paused = false
     private var streamNode: StreamTreeTableNode? = null
     private var tickNode: TickTreeTableNode? = null
+    private var connectionLogNode: ConnectionLogNode? = null
     public val isActive: Boolean
         get() = streamNode != null
     private var portNumber: Int = -1
@@ -168,6 +169,7 @@ public class SessionPanel(
                 this@SessionPanel.streamNode = streamNode
             }
             this@SessionPanel.tickNode = null
+            this@SessionPanel.connectionLogNode = null
         }
         // make all buttons centered
         toolbar.add(clearAllButton)
@@ -305,6 +307,19 @@ public class SessionPanel(
             SwingUtilities.invokeLater {
                 val tickNode = findOrCreateTickNode(cycle)
                 createMessageNode(tickNode, cycle, property)
+            }
+        }
+
+        override fun onConnectionEvent(message: String) {
+            SwingUtilities.invokeLater {
+                val logNode =
+                    connectionLogNode ?: run {
+                        val node = ConnectionLogNode()
+                        connectionLogNode = node
+                        addNodeAndExpand(node, root, root.childCount)
+                        node
+                    }
+                addNodeAndExpand(ConnectionEventNode(message), logNode, logNode.childCount)
             }
         }
 
@@ -449,6 +464,42 @@ public class SessionPanel(
         }
 
         private abstract class SessionBaseTreeTableNode : AbstractMutableTreeTableNode(null, true)
+
+        private class ConnectionLogNode : SessionBaseTreeTableNode() {
+            override fun getValueAt(column: Int) =
+                when (column) {
+                    0 -> "connection"
+                    1 -> "Lifecycle events"
+                    else -> error("Invalid column index: $column")
+                }
+
+            override fun getColumnCount() = 2
+        }
+
+        private class ConnectionEventNode(private val raw: String) : SessionBaseTreeTableNode() {
+            private val tag: String
+            private val detail: String
+
+            init {
+                val match = Regex("""^\[([A-Z]+)]\s(.*)$""").matchEntire(raw)
+                if (match != null) {
+                    tag = match.groupValues[1].lowercase()
+                    detail = match.groupValues[2]
+                } else {
+                    tag = "event"
+                    detail = raw
+                }
+            }
+
+            override fun getValueAt(column: Int) =
+                when (column) {
+                    0 -> tag
+                    1 -> detail
+                    else -> error("Invalid column index: $column")
+                }
+
+            override fun getColumnCount() = 2
+        }
 
         private val logger = InlineLogger()
     }

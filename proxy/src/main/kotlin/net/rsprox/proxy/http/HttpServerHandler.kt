@@ -22,6 +22,7 @@ import io.netty.util.CharsetUtil
 import net.rsprox.proxy.config.JavConfig
 import net.rsprox.proxy.config.ProxyProperties
 import net.rsprox.proxy.config.ProxyProperty
+import net.rsprox.proxy.connection.ProxyConnectionContainer
 import net.rsprox.proxy.worlds.WorldListProvider
 import java.io.IOException
 
@@ -30,6 +31,8 @@ public class HttpServerHandler(
     private val javConfig: JavConfig,
     private val properties: ProxyProperties,
     private val gamePackProvider: GamePackProvider,
+    private val connections: ProxyConnectionContainer,
+    private val httpPort: Int,
 ) : SimpleChannelInboundHandler<HttpObject>() {
     private lateinit var request: HttpRequest
     private val responseData: StringBuilder = StringBuilder()
@@ -105,21 +108,30 @@ public class HttpServerHandler(
     }
 
     private fun buildResponse(request: HttpRequest): StringBuilder {
+        val monitor = connections.getSessionMonitorByHttpPort(httpPort)
         return when (val uri = request.uri()) {
             "/${properties.getProperty(ProxyProperty.WORLDLIST_ENDPOINT)}" -> {
+                val worldList = worldListProvider.get()
                 val response = StringBuilder()
-                val worldListBuffer = worldListProvider.get().encodeLocalized(ByteBufAllocator.DEFAULT)
+                val worldListBuffer = worldList.encodeLocalized(ByteBufAllocator.DEFAULT)
                 val bytes = ByteArray(worldListBuffer.readableBytes())
                 try {
                     worldListBuffer.gdata(bytes)
                 } finally {
                     worldListBuffer.buffer.release()
                 }
+                monitor?.onConnectionEvent(
+                    "[HTTP] GET /worldlist.ws \u2014 ${worldList.size} worlds, ${bytes.size} bytes",
+                )
                 response.append(String(bytes, Charsets.ISO_8859_1))
             }
 
             "/${properties.getProperty(ProxyProperty.JAV_CONFIG_ENDPOINT)}" -> {
-                StringBuilder(javConfig.toString().encodeToByteArray().toString(Charsets.ISO_8859_1))
+                val content = javConfig.toString().encodeToByteArray()
+                monitor?.onConnectionEvent(
+                    "[HTTP] GET /jav_config.ws \u2014 revision ${javConfig.getRevision()}, ${content.size} bytes",
+                )
+                StringBuilder(content.toString(Charsets.ISO_8859_1))
             }
 
             "/worlds.js" -> {
@@ -127,13 +139,21 @@ public class HttpServerHandler(
                 val runeLiteWorldList = provider.toRuneLiteWorldResult()
                 val mapper = jacksonObjectMapper()
                 val asString = mapper.writeValueAsString(runeLiteWorldList)
+                monitor?.onConnectionEvent(
+                    "[HTTP] GET /worlds.js \u2014 ${asString.length} bytes (RuneLite world list)",
+                )
                 StringBuilder().append(asString)
             }
 
             else -> {
                 if (uri.startsWith("/gamepack_")) {
+                    val jar = gamePackProvider.get()
+                    val jarBytes = jar.toString(Charsets.ISO_8859_1)
+                    monitor?.onConnectionEvent(
+                        "[HTTP] GET $uri \u2014 gamepack JAR served (${jarBytes.length} bytes)",
+                    )
                     val builder = StringBuilder()
-                    builder.append(gamePackProvider.get().toString(Charsets.ISO_8859_1))
+                    builder.append(jarBytes)
                     return builder
                 }
                 throw IllegalStateException("Unknown HTTP request: $uri")
